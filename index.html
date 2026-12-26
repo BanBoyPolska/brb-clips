@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
-  <title>BanBoyPolska BRB Clip Stack</title>
+  <title>BanBoyPolska BRB 7-Clip Stack</title>
   <style>
     * {
       box-sizing: border-box;
@@ -28,7 +28,6 @@
       justify-content: center;
     }
 
-    /* Kontener na stos kart w tle */
     #stack-container {
       position: relative;
       width: 480px;
@@ -36,44 +35,23 @@
       perspective: 1200px;
     }
 
-    /* Karta w stosie (polaroid w tle) */
-    .stack-card {
+    .clip-card {
       position: absolute;
       top: 50%;
       left: 50%;
       width: 480px;
-      background: rgba(24, 24, 27, 0.94);
-      border: 2px solid rgba(145, 70, 255, 0.5);
+      background: rgba(24, 24, 27, 0.96);
+      border: 2px solid rgba(145, 70, 255, 0.6);
       border-radius: 14px;
       padding: 12px 12px 18px 12px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
       transform-origin: center center;
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 0.6s ease,
+                  width 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.6s ease;
+      will-change: transform, opacity;
       overflow: hidden;
-    }
-
-    /* Karta aktywna (powiększona na wierzchu stosu) */
-    .clip-card-active {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 960px; /* Rozmiar głównego odtwarzacza */
-      z-index: 999;
-      background: rgba(24, 24, 27, 0.98);
-      border: 2px solid #9146ff;
-      border-radius: 14px;
-      padding: 12px 12px 18px 12px;
-      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85), 0 0 30px rgba(145, 70, 255, 0.35);
-      overflow: hidden;
-      opacity: 0;
-      transform: translate(-50%, -50%) scale(0.55) rotate(-6deg);
-      animation: dealToCenter 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    @keyframes dealToCenter {
-      to {
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1) rotate(0deg);
-      }
     }
 
     .clip-media {
@@ -86,8 +64,7 @@
     }
 
     .clip-media img,
-    .clip-media iframe,
-    .clip-media video {
+    .clip-media iframe {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -120,12 +97,28 @@
       font-weight: 600;
     }
 
-    .clip-card-active .clip-title {
+    /* Powiększona aktywna karta na środku ekranu */
+    .clip-card.active {
+      width: 960px;
+      z-index: 999 !important;
+      border-color: #9146ff;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85), 0 0 30px rgba(145, 70, 255, 0.35);
+      transform: translate(-50%, -50%) rotate(0deg) scale(1) !important;
+    }
+
+    .clip-card.active .clip-title {
       font-size: 22px;
     }
 
-    .clip-card-active .clip-meta {
+    .clip-card.active .clip-meta {
       font-size: 16px;
+    }
+
+    /* Odrzucenie karty po zakończeniu klipu */
+    .clip-card.dismissed {
+      opacity: 0;
+      transform: translate(-180%, -60%) rotate(-25deg) scale(0.85) !important;
+      pointer-events: none;
     }
   </style>
 </head>
@@ -136,85 +129,95 @@
 
   <script>
     const params = new URLSearchParams(window.location.search);
-    const clipId = params.get('clipId');
-    const title = params.get('title') || '';
-    const creator = params.get('creator') || '';
-    const mp4 = params.get('mp4') || '';
-    const muted = params.get('muted') === 'true';
-    const stackRaw = params.get('stack') || '';
-
+    const rawData = params.get('data');
+    const isMuted = params.get('muted') !== 'false'; // domyślnie true dla pewnego autostartu
+    const parentDomain = window.location.hostname || 'banboypolska.github.io';
     const container = document.getElementById('stack-container');
 
-    // 1. Budujemy prawdziwy stos kart pod spodem z miniaturek przekazanych przez Streamer.bot
-    if (stackRaw) {
-      const thumbs = stackRaw.split('|').filter(Boolean);
-      thumbs.forEach((thumbUrl, index) => {
-        const bgCard = document.createElement('div');
-        bgCard.className = 'stack-card';
-
-        // Stałe, ale naturalnie wyglądające kąty i przesunięcia
-        const angle = (Math.random() * 16 - 8).toFixed(2);
-        const offsetX = (Math.random() * 34 - 17).toFixed(1);
-        const offsetY = (Math.random() * 24 - 12).toFixed(1);
-
-        bgCard.style.zIndex = index + 1;
-        bgCard.style.transform = `translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg)`;
-
-        bgCard.innerHTML = `
-          <div class="clip-media">
-            <img src="${thumbUrl}" alt="" />
-          </div>
-          <div class="clip-info">
-            <div class="clip-title">&nbsp;</div>
-            <div class="clip-meta">&nbsp;</div>
-          </div>
-        `;
-        container.appendChild(bgCard);
-      });
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
     }
 
-    // 2. Dodajemy aktywny klip na wierzchu stosu
-    if (clipId) {
-      const card = document.createElement('div');
-      card.className = 'clip-card-active';
-
-      card.innerHTML = `
-        <div class="clip-media" id="media-box"></div>
-        <div class="clip-info">
-          <div class="clip-title">${title}</div>
-          <div class="clip-meta">${creator ? '@' + creator : ''}</div>
-        </div>
-      `;
-
-      container.appendChild(card);
-
-      const mediaBox = document.getElementById('media-box');
-      const parentDomain = window.location.hostname || 'banboypolska.github.io';
-
-      if (mp4) {
-        const video = document.createElement('video');
-        video.src = mp4;
-        video.autoplay = true;
-        video.muted = muted;
-        video.playsInline = true;
-        video.controls = false;
-        video.onerror = () => loadIframe(mediaBox, clipId, parentDomain, muted);
-        mediaBox.appendChild(video);
-        video.play().catch(() => {
-          video.muted = true;
-          video.play().catch(() => {});
-        });
-      } else {
-        loadIframe(mediaBox, clipId, parentDomain, muted);
+    function decodeClips(b64) {
+      try {
+        const binary = atob(decodeURIComponent(b64));
+        const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+        const jsonStr = new TextDecoder('utf-8').decode(bytes);
+        return JSON.parse(jsonStr);
+      } catch (e) {
+        console.error('Błąd dekodowania klipów:', e);
+        return [];
       }
     }
 
-    function loadIframe(box, id, parent, isMuted) {
-      box.innerHTML = '';
-      const iframe = document.createElement('iframe');
-      iframe.src = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(id)}&parent=${encodeURIComponent(parent)}&autoplay=true&muted=${isMuted}`;
-      iframe.allow = 'autoplay; fullscreen';
-      box.appendChild(iframe);
+    async function runStack(clips) {
+      container.innerHTML = '';
+      const cards = [];
+
+      // 1. Tworzymy i rozkładamy 7 kart w stos
+      clips.forEach((clip, index) => {
+        const card = document.createElement('div');
+        card.className = 'clip-card';
+
+        const angle = (Math.random() * 14 - 7).toFixed(2);
+        const offsetX = (Math.random() * 32 - 16).toFixed(1);
+        const offsetY = (Math.random() * 24 - 12).toFixed(1);
+
+        card.style.zIndex = index + 1;
+        card.style.transform = `translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg)`;
+        card.style.opacity = '0';
+
+        const safeTitle = (clip.t || '').replace(/"/g, '&quot;');
+        card.innerHTML = `
+          <div class="clip-media">
+            <img src="${clip.img}" alt="${safeTitle}" />
+          </div>
+          <div class="clip-info">
+            <div class="clip-title">${clip.t || ''}</div>
+            <div class="clip-meta">@${clip.c || ''}</div>
+          </div>
+        `;
+
+        container.appendChild(card);
+        cards.push({ el: card, data: clip });
+      });
+
+      // Animacja rozdawania kart
+      for (const item of cards) {
+        item.el.style.opacity = '1';
+        await sleep(120);
+      }
+      await sleep(700);
+
+      // 2. Odtwarzamy karty po kolei od wierzchu stosu
+      const order = [...cards].reverse();
+      for (const item of order) {
+        const { el, data } = item;
+        const mediaBox = el.querySelector('.clip-media');
+
+        el.classList.add('active');
+        await sleep(650);
+
+        const iframe = document.createElement('iframe');
+        iframe.src = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(data.id)}&parent=${encodeURIComponent(parentDomain)}&autoplay=true&muted=${isMuted}`;
+        iframe.allow = 'autoplay; fullscreen';
+        mediaBox.appendChild(iframe);
+
+        const waitMs = Math.max(5000, Math.round((data.d || 15) * 1000) + 1800);
+        await sleep(waitMs);
+
+        iframe.remove();
+        el.classList.remove('active');
+        el.classList.add('dismissed');
+        await sleep(800);
+      }
+    }
+
+    if (rawData) {
+      const clips = decodeClips(rawData);
+      if (clips.length > 0) {
+        runStack(clips);
+      }
     }
   </script>
 </body>
