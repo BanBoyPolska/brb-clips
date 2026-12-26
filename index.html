@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
-  <title>BanBoyPolska BRB Clip Player</title>
+  <title>BanBoyPolska BRB Clip Stack</title>
   <style>
     * {
       box-sizing: border-box;
@@ -28,23 +28,51 @@
       justify-content: center;
     }
 
-    .clip-card {
-      width: 960px; /* Rozmiar karty (możesz zmienić np. na 1120px) */
-      background: rgba(24, 24, 27, 0.96);
+    /* Kontener na stos kart w tle */
+    #stack-container {
+      position: relative;
+      width: 480px;
+      height: 330px;
+      perspective: 1200px;
+    }
+
+    /* Karta w stosie (polaroid w tle) */
+    .stack-card {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 480px;
+      background: rgba(24, 24, 27, 0.94);
+      border: 2px solid rgba(145, 70, 255, 0.5);
+      border-radius: 14px;
+      padding: 12px 12px 18px 12px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      transform-origin: center center;
+      overflow: hidden;
+    }
+
+    /* Karta aktywna (powiększona na wierzchu stosu) */
+    .clip-card-active {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 960px; /* Rozmiar głównego odtwarzacza */
+      z-index: 999;
+      background: rgba(24, 24, 27, 0.98);
       border: 2px solid #9146ff;
       border-radius: 14px;
       padding: 12px 12px 18px 12px;
       box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85), 0 0 30px rgba(145, 70, 255, 0.35);
       overflow: hidden;
       opacity: 0;
-      transform: scale(0.92) translateY(20px);
-      animation: cardIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      transform: translate(-50%, -50%) scale(0.55) rotate(-6deg);
+      animation: dealToCenter 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
-    @keyframes cardIn {
+    @keyframes dealToCenter {
       to {
         opacity: 1;
-        transform: scale(1) translateY(0);
+        transform: translate(-50%, -50%) scale(1) rotate(0deg);
       }
     }
 
@@ -57,6 +85,7 @@
       overflow: hidden;
     }
 
+    .clip-media img,
     .clip-media iframe,
     .clip-media video {
       position: absolute;
@@ -77,7 +106,7 @@
     }
 
     .clip-title {
-      font-size: 22px;
+      font-size: 16px;
       font-weight: 700;
       white-space: nowrap;
       overflow: hidden;
@@ -85,16 +114,24 @@
     }
 
     .clip-meta {
-      font-size: 16px;
+      font-size: 13px;
       color: #bf94ff;
       white-space: nowrap;
       font-weight: 600;
+    }
+
+    .clip-card-active .clip-title {
+      font-size: 22px;
+    }
+
+    .clip-card-active .clip-meta {
+      font-size: 16px;
     }
   </style>
 </head>
 <body>
   <div id="stage">
-    <div id="card-container"></div>
+    <div id="stack-container"></div>
   </div>
 
   <script>
@@ -104,12 +141,42 @@
     const creator = params.get('creator') || '';
     const mp4 = params.get('mp4') || '';
     const muted = params.get('muted') === 'true';
+    const stackRaw = params.get('stack') || '';
 
-    const container = document.getElementById('card-container');
+    const container = document.getElementById('stack-container');
 
+    // 1. Budujemy prawdziwy stos kart pod spodem z miniaturek przekazanych przez Streamer.bot
+    if (stackRaw) {
+      const thumbs = stackRaw.split('|').filter(Boolean);
+      thumbs.forEach((thumbUrl, index) => {
+        const bgCard = document.createElement('div');
+        bgCard.className = 'stack-card';
+
+        // Stałe, ale naturalnie wyglądające kąty i przesunięcia
+        const angle = (Math.random() * 16 - 8).toFixed(2);
+        const offsetX = (Math.random() * 34 - 17).toFixed(1);
+        const offsetY = (Math.random() * 24 - 12).toFixed(1);
+
+        bgCard.style.zIndex = index + 1;
+        bgCard.style.transform = `translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg)`;
+
+        bgCard.innerHTML = `
+          <div class="clip-media">
+            <img src="${thumbUrl}" alt="" />
+          </div>
+          <div class="clip-info">
+            <div class="clip-title">&nbsp;</div>
+            <div class="clip-meta">&nbsp;</div>
+          </div>
+        `;
+        container.appendChild(bgCard);
+      });
+    }
+
+    // 2. Dodajemy aktywny klip na wierzchu stosu
     if (clipId) {
       const card = document.createElement('div');
-      card.className = 'clip-card';
+      card.className = 'clip-card-active';
 
       card.innerHTML = `
         <div class="clip-media" id="media-box"></div>
@@ -124,7 +191,6 @@
       const mediaBox = document.getElementById('media-box');
       const parentDomain = window.location.hostname || 'banboypolska.github.io';
 
-      // Jeśli przekazano bezpośredni plik .mp4 -> użyj <video> (najpewniejszy autostart)
       if (mp4) {
         const video = document.createElement('video');
         video.src = mp4;
