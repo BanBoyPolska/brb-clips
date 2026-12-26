@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
-  <title>Twitch BRB Clip Stack</title>
+  <title>BanBoyPolska BRB Clip Player</title>
   <style>
     * {
       box-sizing: border-box;
@@ -14,7 +14,7 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: transparent; /* Przezroczyste tło pod OBS */
+      background: transparent;
       overflow: hidden;
       font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     }
@@ -28,32 +28,24 @@
       justify-content: center;
     }
 
-    /* Kontener na stos kart */
-    #stack-container {
-      position: relative;
-      width: 480px;
-      height: 330px;
-      perspective: 1200px;
-    }
-
-    /* Pojedyncza karta (styl polaroidu) */
     .clip-card {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 480px;
+      width: 960px; /* Rozmiar karty (możesz zmienić np. na 1120px) */
       background: rgba(24, 24, 27, 0.96);
-      border: 2px solid rgba(145, 70, 255, 0.6);
+      border: 2px solid #9146ff;
       border-radius: 14px;
       padding: 12px 12px 18px 12px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
-      transform-origin: center center;
-      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-                  opacity 0.6s ease,
-                  width 0.85s cubic-bezier(0.22, 1, 0.36, 1),
-                  box-shadow 0.6s ease;
-      will-change: transform, opacity;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85), 0 0 30px rgba(145, 70, 255, 0.35);
       overflow: hidden;
+      opacity: 0;
+      transform: scale(0.92) translateY(20px);
+      animation: cardIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes cardIn {
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
     }
 
     .clip-media {
@@ -65,9 +57,8 @@
       overflow: hidden;
     }
 
-    .clip-media img,
-    .clip-media video,
-    .clip-media iframe {
+    .clip-media iframe,
+    .clip-media video {
       position: absolute;
       inset: 0;
       width: 100%;
@@ -86,7 +77,7 @@
     }
 
     .clip-title {
-      font-size: 16px;
+      font-size: 22px;
       font-weight: 700;
       white-space: nowrap;
       overflow: hidden;
@@ -94,308 +85,71 @@
     }
 
     .clip-meta {
-      font-size: 13px;
+      font-size: 16px;
       color: #bf94ff;
       white-space: nowrap;
       font-weight: 600;
-    }
-
-    /* Stan: karta aktywna (powiększona na środku ekranu) */
-    .clip-card.active {
-      width: 960px; /* Rozmiar odtwarzacza na środku (możesz zmienić np. na 1120px) */
-      z-index: 999 !important;
-      border-color: #9146ff;
-      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85), 0 0 30px rgba(145, 70, 255, 0.35);
-      transform: translate(-50%, -50%) rotate(0deg) scale(1) !important;
-    }
-
-    .clip-card.active .clip-title {
-      font-size: 22px;
-    }
-
-    .clip-card.active .clip-meta {
-      font-size: 16px;
-    }
-
-    /* Stan: karta zsuwa się po zakończeniu klipu */
-    .clip-card.dismissed {
-      opacity: 0;
-      transform: translate(-180%, -60%) rotate(-25deg) scale(0.85) !important;
-      pointer-events: none;
-    }
-
-    /* Minimalistyczny komunikat o błędzie */
-    #status {
-      position: fixed;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      color: #fff;
-      background: rgba(20, 20, 20, 0.85);
-      padding: 8px 16px;
-      border-radius: 8px;
-      font-size: 14px;
-      display: none;
     }
   </style>
 </head>
 <body>
   <div id="stage">
-    <div id="stack-container"></div>
+    <div id="card-container"></div>
   </div>
-  <div id="status"></div>
 
   <script>
-    // ================== KONFIGURACJA ==================
-    const CONFIG = {
-      CHANNEL_NAME: 'banboypolska',
-      CLIENT_ID: 'gp762nuuoqcoxypju8c569th9wz7q5',
-      ACCESS_TOKEN: 'ntu8j6iqhiv47tmk4p0q00k4x9rq7i', // Bez prefiksu "Bearer "
-      PARENT_DOMAINS: ['banboypolska.github.io'],
-      POOL_SIZE: 100,                     // Ile najpopularniejszych klipów pobrać
-      PICK_COUNT: 10,                     // Ile losowych klipów ułożyć w stos
-      EXTRA_BUFFER_MS: 1800,              // Zapas czasu po zakończeniu klipu (ms)
-      START_MUTED: false                  // false = z dźwiękiem w OBS (jeśli zablokuje, sam przełączy na wyciszenie)
-    };
-    // ==================================================
+    const params = new URLSearchParams(window.location.search);
+    const clipId = params.get('clipId');
+    const title = params.get('title') || '';
+    const creator = params.get('creator') || '';
+    const mp4 = params.get('mp4') || '';
+    const muted = params.get('muted') === 'true';
 
-    const GQL_CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
-    const container = document.getElementById('stack-container');
-    const statusEl = document.getElementById('status');
+    const container = document.getElementById('card-container');
 
-    function showStatus(msg) {
-      statusEl.textContent = msg;
-      statusEl.style.display = 'block';
-    }
+    if (clipId) {
+      const card = document.createElement('div');
+      card.className = 'clip-card';
 
-    function hideStatus() {
-      statusEl.style.display = 'none';
-    }
+      card.innerHTML = `
+        <div class="clip-media" id="media-box"></div>
+        <div class="clip-info">
+          <div class="clip-title">${title}</div>
+          <div class="clip-meta">${creator ? '@' + creator : ''}</div>
+        </div>
+      `;
 
-    async function twitchFetch(url) {
-      const res = await fetch(url, {
-        headers: {
-          'Client-Id': CONFIG.CLIENT_ID,
-          'Authorization': `Bearer ${CONFIG.ACCESS_TOKEN}`
-        }
-      });
-      if (!res.ok) {
-        throw new Error(`Błąd API Twitcha: ${res.status}`);
-      }
-      return res.json();
-    }
+      container.appendChild(card);
 
-    // Pobiera prawdziwy, podpisany link .mp4 przez Twitch GQL API
-    async function fetchDirectMp4Url(slug) {
-      try {
-        const res = await fetch('https://gql.twitch.tv/gql', {
-          method: 'POST',
-          headers: {
-            'Client-Id': GQL_CLIENT_ID,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            operationName: 'VideoAccessToken_Clip',
-            variables: { slug },
-            extensions: {
-              persistedQuery: {
-                version: 1,
-                sha256Hash: '36b89d2507fce29e5ca551df756d27c1cfe079e2609642b4390aa4c35796eb11'
-              }
-            }
-          })
+      const mediaBox = document.getElementById('media-box');
+      const parentDomain = window.location.hostname || 'banboypolska.github.io';
+
+      // Jeśli przekazano bezpośredni plik .mp4 -> użyj <video> (najpewniejszy autostart)
+      if (mp4) {
+        const video = document.createElement('video');
+        video.src = mp4;
+        video.autoplay = true;
+        video.muted = muted;
+        video.playsInline = true;
+        video.controls = false;
+        video.onerror = () => loadIframe(mediaBox, clipId, parentDomain, muted);
+        mediaBox.appendChild(video);
+        video.play().catch(() => {
+          video.muted = true;
+          video.play().catch(() => {});
         });
-
-        if (!res.ok) return null;
-        const json = await res.json();
-        const clip = json?.data?.clip;
-        if (!clip || !clip.videoQualities?.length || !clip.playbackAccessToken) {
-          return null;
-        }
-
-        // Wybieramy najwyższą dostępną jakość (pierwsza na liście)
-        const sourceUrl = clip.videoQualities[0].sourceURL;
-        const token = encodeURIComponent(clip.playbackAccessToken.value);
-        const sig = encodeURIComponent(clip.playbackAccessToken.signature);
-
-        return `${sourceUrl}?sig=${sig}&token=${token}`;
-      } catch (err) {
-        console.warn('GQL error:', err);
-        return null;
+      } else {
+        loadIframe(mediaBox, clipId, parentDomain, muted);
       }
     }
 
-    function shuffle(array) {
-      const arr = [...array];
-      for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-      }
-      return arr;
-    }
-
-    async function fetchTopClips() {
-      const userData = await twitchFetch(
-        `https://api.twitch.tv/helix/users?login=${encodeURIComponent(CONFIG.CHANNEL_NAME)}`
-      );
-      if (!userData.data || !userData.data.length) {
-        throw new Error('Nie znaleziono kanału Twitch.');
-      }
-      const broadcasterId = userData.data[0].id;
-
-      const clipsData = await twitchFetch(
-        `https://api.twitch.tv/helix/clips?broadcaster_id=${broadcasterId}&first=${CONFIG.POOL_SIZE}`
-      );
-      return clipsData.data || [];
-    }
-
-    function buildStack(clips) {
-      container.innerHTML = '';
-      const cards = [];
-
-      clips.forEach((clip, index) => {
-        const card = document.createElement('div');
-        card.className = 'clip-card';
-
-        const angle = (Math.random() * 14 - 7).toFixed(2);
-        const offsetX = (Math.random() * 28 - 14).toFixed(1);
-        const offsetY = (Math.random() * 22 - 11).toFixed(1);
-
-        card.style.zIndex = index + 1;
-        card.style.transform = `translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg)`;
-        card.style.opacity = '0';
-
-        card.innerHTML = `
-          <div class="clip-media">
-            <img src="${clip.thumbnail_url}" alt="${clip.title.replace(/"/g, '&quot;')}" />
-          </div>
-          <div class="clip-info">
-            <div class="clip-title">${clip.title}</div>
-            <div class="clip-meta">@${clip.creator_name}</div>
-          </div>
-        `;
-
-        container.appendChild(card);
-        cards.push({ el: card, data: clip });
-      });
-
-      return cards;
-    }
-
-    async function dealCardsAnimation(cards) {
-      for (const item of cards) {
-        item.el.style.opacity = '1';
-        await sleep(110);
-      }
-      await sleep(700);
-    }
-
-    async function playClipInBox(mediaBox, data, parentParams) {
-      const mp4Url = await fetchDirectMp4Url(data.id);
-      const waitMs = Math.max(5000, Math.round(data.duration * 1000) + CONFIG.EXTRA_BUFFER_MS);
-
-      return new Promise(resolve => {
-        if (mp4Url) {
-          const video = document.createElement('video');
-          video.src = mp4Url;
-          video.autoplay = true;
-          video.muted = CONFIG.START_MUTED;
-          video.playsInline = true;
-          video.controls = false;
-
-          let finished = false;
-          const done = () => {
-            if (finished) return;
-            finished = true;
-            clearTimeout(fallbackTimer);
-            resolve(video);
-          };
-
-          const fallbackTimer = setTimeout(done, waitMs);
-          video.onended = done;
-
-          video.onerror = () => {
-            video.remove();
-            clearTimeout(fallbackTimer);
-            const iframe = createFallbackIframe(mediaBox, data.id, parentParams);
-            setTimeout(() => {
-              if (!finished) {
-                finished = true;
-                resolve(iframe);
-              }
-            }, waitMs);
-          };
-
-          mediaBox.appendChild(video);
-          video.play().catch(() => {
-            video.muted = true;
-            video.play().catch(() => {});
-          });
-        } else {
-          const iframe = createFallbackIframe(mediaBox, data.id, parentParams);
-          setTimeout(() => resolve(iframe), waitMs);
-        }
-      });
-    }
-
-    function createFallbackIframe(mediaBox, clipId, parentParams) {
-      const embedUrl = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(clipId)}&${parentParams}&autoplay=true&muted=${CONFIG.START_MUTED}`;
+    function loadIframe(box, id, parent, isMuted) {
+      box.innerHTML = '';
       const iframe = document.createElement('iframe');
-      iframe.src = embedUrl;
+      iframe.src = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(id)}&parent=${encodeURIComponent(parent)}&autoplay=true&muted=${isMuted}`;
       iframe.allow = 'autoplay; fullscreen';
-      mediaBox.appendChild(iframe);
-      return iframe;
+      box.appendChild(iframe);
     }
-
-    async function playSequence(cards) {
-      const order = [...cards].reverse();
-      const parentParams = CONFIG.PARENT_DOMAINS
-        .map(domain => `parent=${encodeURIComponent(domain)}`)
-        .join('&');
-
-      for (const item of order) {
-        const { el, data } = item;
-        const mediaBox = el.querySelector('.clip-media');
-
-        el.classList.add('active');
-        await sleep(600);
-
-        const mediaEl = await playClipInBox(mediaBox, data, parentParams);
-        mediaEl.remove();
-
-        el.classList.remove('active');
-        el.classList.add('dismissed');
-        await sleep(800);
-      }
-    }
-
-    function sleep(ms) {
-      return new Promise(resolve => setTimeout(resolve, ms));
-    }
-
-    async function runLoop() {
-      try {
-        hideStatus();
-        const allClips = await fetchTopClips();
-        if (!allClips.length) {
-          showStatus('Brak klipów do wyświetlenia na tym kanale.');
-          return;
-        }
-
-        while (true) {
-          const picked = shuffle(allClips).slice(0, CONFIG.PICK_COUNT);
-          const cards = buildStack(picked);
-          await dealCardsAnimation(cards);
-          await playSequence(cards);
-          await sleep(600);
-        }
-      } catch (err) {
-        console.error(err);
-        showStatus(err.message);
-      }
-    }
-
-    runLoop();
   </script>
 </body>
 </html>
