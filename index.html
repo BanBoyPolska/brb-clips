@@ -66,6 +66,7 @@
     }
 
     .clip-media img,
+    .clip-media video,
     .clip-media iframe {
       position: absolute;
       inset: 0;
@@ -192,6 +193,11 @@
       return arr;
     }
 
+    // Wyciąga bezpośredni URL pliku .mp4 na podstawie miniaturki klipu
+    function getClipMp4Url(thumbnailUrl) {
+      return thumbnailUrl.replace(/-preview-\d+x\d+\.jpg$/, '.mp4');
+    }
+
     async function fetchTopClips() {
       const userData = await twitchFetch(
         `https://api.twitch.tv/helix/users?login=${encodeURIComponent(CONFIG.CHANNEL_NAME)}`
@@ -248,6 +254,54 @@
       await sleep(700);
     }
 
+    function playClipInBox(mediaBox, data, parentParams) {
+      return new Promise(resolve => {
+        const mp4Url = getClipMp4Url(data.thumbnail_url);
+        const video = document.createElement('video');
+        video.src = mp4Url;
+        video.autoplay = true;
+        video.muted = CONFIG.START_MUTED;
+        video.playsInline = true;
+        video.controls = false;
+
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(fallbackTimer);
+          resolve(video);
+        };
+
+        // Zabezpieczenie na wypadek, gdyby klip nie zgłosił zdarzenia "ended"
+        const waitMs = Math.max(5000, Math.round(data.duration * 1000) + CONFIG.EXTRA_BUFFER_MS);
+        const fallbackTimer = setTimeout(done, waitMs);
+
+        video.onended = done;
+
+        // Jeśli plik .mp4 nie zadziała, przełącz się na iframe Twitcha
+        video.onerror = () => {
+          video.remove();
+          const embedUrl = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(data.id)}&${parentParams}&autoplay=true&muted=${CONFIG.START_MUTED}`;
+          const iframe = document.createElement('iframe');
+          iframe.src = embedUrl;
+          iframe.allow = 'autoplay; fullscreen';
+          mediaBox.appendChild(iframe);
+          clearTimeout(fallbackTimer);
+          setTimeout(() => {
+            finished = true;
+            resolve(iframe);
+          }, waitMs);
+        };
+
+        mediaBox.appendChild(video);
+        video.play().catch(() => {
+          // Przeglądarka może zablokować dźwięk - w razie czego spróbuj na wyciszeniu
+          video.muted = true;
+          video.play().catch(() => {});
+        });
+      });
+    }
+
     async function playSequence(cards) {
       const order = [...cards].reverse();
       const parentParams = CONFIG.PARENT_DOMAINS
@@ -261,16 +315,9 @@
         el.classList.add('active');
         await sleep(600);
 
-        const embedUrl = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(data.id)}&${parentParams}&autoplay=true&muted=${CONFIG.START_MUTED}`;
-        const iframe = document.createElement('iframe');
-        iframe.src = embedUrl;
-        iframe.allow = 'autoplay; fullscreen';
-        mediaBox.appendChild(iframe);
+        const mediaEl = await playClipInBox(mediaBox, data, parentParams);
+        mediaEl.remove();
 
-        const waitMs = Math.max(5000, Math.round(data.duration * 1000) + CONFIG.EXTRA_BUFFER_MS);
-        await sleep(waitMs);
-
-        iframe.remove();
         el.classList.remove('active');
         el.classList.add('dismissed');
         await sleep(800);
