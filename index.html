@@ -130,7 +130,7 @@
   <script>
     const params = new URLSearchParams(window.location.search);
     const rawData = params.get('data');
-    const isMuted = params.get('muted') !== 'false'; // domyślnie true dla pewnego autostartu
+    const isMuted = true; // wymuszone wyciszenie dla pewnego autostartu w OBS
     const parentDomain = window.location.hostname || 'banboypolska.github.io';
     const container = document.getElementById('stack-container');
 
